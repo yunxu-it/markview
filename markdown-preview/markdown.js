@@ -1,4 +1,4 @@
-/* 轻量 Markdown 渲染：原始 HTML 按文本显示，不执行文档中的脚本。 */
+/* 轻量 Markdown 渲染：仅安全支持空锚点标签，其余原始 HTML 按文本显示，不执行文档中的脚本。 */
 globalThis.renderMarkdown = function (source, baseURL) {
   const escape = text => text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const safeURL = value => {
@@ -7,10 +7,40 @@ globalThis.renderMarkdown = function (source, baseURL) {
       return ['http:', 'https:', 'file:', 'mailto:'].includes(url.protocol) ? escape(url.href) : '';
     } catch { return ''; }
   };
+  const anchorTag = /<a((?:\s+(?:id|name)\s*=\s*(?:"[^"\s<>`]+"|'[^'\s<>`]+'))+)\s*(?:\/>|>\s*<\/a>)/gi;
+  const anchorLine = /^ {0,3}<a((?:\s+(?:id|name)\s*=\s*(?:"[^"\s<>`]+"|'[^'\s<>`]+'))+)\s*(?:\/>|>\s*<\/a>)\s*$/i;
+  const anchorAttr = /\s+(id|name)\s*=\s*(?:"([^"\s<>`]+)"|'([^'\s<>`]+)')/gi;
+  const parseAnchorId = rawAttrs => {
+    let id = '', name = '', consumed = 0;
+    for (const match of rawAttrs.matchAll(anchorAttr)) {
+      if (match.index !== consumed) return null;
+      consumed = match.index + match[0].length;
+      const key = match[1].toLowerCase(), value = match[2] ?? match[3];
+      if (key === 'id') { if (id) return null; id = value; }
+      else { if (name) return null; name = value; }
+    }
+    if (consumed !== rawAttrs.length) return null;
+    return id || name || null;
+  };
+  const headings = [];
+  const used = new Map(['toggle', 'restore', 'sidebar', 'toc', 'main', 'status', 'article', 'open-menu', 'open-file', 'file-input', 'open-folder', 'folder-input', 'folder-fallback', 'resume-folder', 'forget-folder', 'view-chapters', 'view-files', 'chapters-section', 'files-section', 'files-hint', 'folder-name', 'files', 'sidebar-resizer', 'toc-search', 'toc-search-status', 'format-check', 'format-summary', 'format-issues'].map(id => [id, true]));
+  // 仅保留安全且不与界面控件冲突的显式空锚点（id / name），其余属性或非空标签仍按原文转义。
+  const renderAnchor = (rawAttrs, block) => {
+    const id = parseAnchorId(rawAttrs);
+    if (!id) return null;
+    if (used.has(id)) return '';
+    used.set(id, true);
+    const tag = block ? 'div' : 'span';
+    return `<${tag} id="${escape(id)}" class="md-anchor" aria-hidden="true"></${tag}>`;
+  };
   const inline = text => {
     const tokens = [];
     const token = html => `\u0000${tokens.push(html) - 1}\u0000`;
     text = text.replace(/\u0000/g, '').replace(/`([^`]+)`/g, (_, code) => token(`<code>${escape(code)}</code>`));
+    text = text.replace(anchorTag, (full, attrs) => {
+      const html = renderAnchor(attrs, false);
+      return html === null ? full : token(html);
+    });
     // 按括号深度读取目标地址，避免路径中的括号提前结束链接。
     let linked = '', consumed = 0;
     for (const match of text.matchAll(/(!?)\[([^\]]*)\]\(/g)) {
@@ -143,10 +173,9 @@ globalThis.renderMarkdown = function (source, baseURL) {
     }
     return output.join('');
   };
-  const headings = [];
-  const used = new Map(['toggle', 'restore', 'sidebar', 'toc', 'main', 'status', 'article', 'open-menu', 'open-file', 'file-input', 'open-folder', 'folder-input', 'folder-fallback', 'resume-folder', 'forget-folder', 'view-chapters', 'view-files', 'chapters-section', 'files-section', 'files-hint', 'folder-name', 'files', 'sidebar-resizer', 'toc-search', 'toc-search-status', 'format-check', 'format-summary', 'format-issues'].map(id => [id, true]));
   const heading = (level, text) => {
-    const plain = text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`~]/g, '');
+    const withoutAnchors = text.replace(/`[^`]+`|<a((?:\s+(?:id|name)\s*=\s*(?:"[^"\s<>`]+"|'[^'\s<>`]+'))+)\s*(?:\/>|>\s*<\/a>)/gi, (full, attrs) => attrs !== undefined && parseAnchorId(attrs) ? '' : full);
+    const plain = withoutAnchors.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`~]/g, '').trim();
     const slug = plain.toLowerCase().trim().replace(/[^\p{L}\p{N}_\s-]/gu, '').replace(/\s/g, '-') || 'section';
     let id = slug, suffix = 0;
     while (used.has(id)) id = `${slug}-${++suffix}`;
@@ -254,10 +283,15 @@ globalThis.renderMarkdown = function (source, baseURL) {
   };
   function blocks(lines, startLine = 1) {
     let html = '', i = 0;
-    const special = line => /^\s*$|^ {0,3}(#{1,6}\s|`{3,}|~{3,}|>|[-+*]\s|\d+[.)]\s)|^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line);
+    const special = line => /^\s*$|^ {0,3}(#{1,6}\s|`{3,}|~{3,}|>|[-+*]\s|\d+[.)]\s)|^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line) || anchorLine.test(line);
     while (i < lines.length) {
       const line = lines[i];
       if (!line.trim()) { i++; continue; }
+      const standaloneAnchor = line.match(anchorLine);
+      if (standaloneAnchor) {
+        const anchorHTML = renderAnchor(standaloneAnchor[1], true);
+        if (anchorHTML !== null) { html += anchorHTML; i++; continue; }
+      }
       const fence = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
       if (fence) {
         const code = [], openingLine = startLine + i;

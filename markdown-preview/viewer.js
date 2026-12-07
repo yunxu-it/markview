@@ -125,6 +125,36 @@
     positionTimer = setTimeout(savePosition, 250);
   };
   const markNavigation = () => { navigationVersion++; };
+  // 仅在正文区域查找页内锚点，支持编码与大小写回退，避免正文链接误跳到扩展界面控件。
+  const findArticleTarget = raw => {
+    if (!raw) return null;
+    const article = $('article');
+    const lookup = id => {
+      const exact = document.getElementById(id);
+      if (exact && article.contains(exact)) return exact;
+      const lower = id.toLowerCase();
+      if (lower !== id) {
+        const folded = document.getElementById(lower);
+        if (folded && article.contains(folded)) return folded;
+      }
+      return null;
+    };
+    let decoded = raw;
+    try { decoded = decodeURIComponent(raw); } catch {}
+    return lookup(decoded) ?? (decoded !== raw ? lookup(raw) : null);
+  };
+  $('article').addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target?.closest?.('a[href^="#"]');
+    if (!link || !$('article').contains(link)) return;
+    const target = findArticleTarget(link.getAttribute('href').slice(1));
+    if (!target) return;
+    event.preventDefault();
+    markNavigation();
+    target.scrollIntoView({ behavior: 'smooth' });
+    history.replaceState(null, '', '#' + encodeURIComponent(target.id));
+    scheduleHeadingUpdate();
+  });
   window.addEventListener('scroll', queuePositionSave, { passive: true });
   window.addEventListener('wheel', markNavigation, { passive: true });
   window.addEventListener('touchstart', markNavigation, { passive: true });
@@ -148,7 +178,7 @@
       const top = saved.top;
       if (navigation === navigationVersion) {
         if (location.hash) {
-          try { document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView(); } catch {}
+          findArticleTarget(location.hash.slice(1))?.scrollIntoView();
         } else if (Number.isFinite(top) && top >= 0) window.scrollTo(0, top);
       }
       if (navigation !== navigationVersion) queuePositionSave();
@@ -518,6 +548,31 @@
       $('toc').querySelector('a.toc-match')?.click();
     }
   });
+  // 按单元格视觉宽度自动区分短字段列与长说明列，避免编号、状态、日期被长文案挤断。
+  const cellWidth = text => {
+    let width = 0;
+    for (const char of text.trim().replace(/\s+/g, ' ')) {
+      width += /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/.test(char) ? 2 : 1;
+    }
+    return width;
+  };
+  const enhanceTables = root => {
+    root.querySelectorAll('table').forEach(table => {
+      const rows = [...table.rows];
+      if (!rows.length) return;
+      const columnCount = Math.max(...rows.map(row => row.cells.length));
+      for (let column = 0; column < columnCount; column++) {
+        let maxWidth = 0;
+        for (const row of rows) {
+          const cell = row.cells[column];
+          if (cell) maxWidth = Math.max(maxWidth, cellWidth(cell.textContent));
+        }
+        const className = maxWidth <= 12 ? 'col-compact' : maxWidth > 24 ? 'col-wide' : '';
+        if (!className) continue;
+        for (const row of rows) row.cells[column]?.classList.add(className);
+      }
+    });
+  };
   function show(source, name, baseURL, prepared, identity = null) {
     const result = prepared ?? renderMarkdown(source, baseURL);
     savePosition();
@@ -528,6 +583,7 @@
     copyTimers.forEach(timer => clearTimeout(timer));
     copyTimers.clear();
     $('article').innerHTML = result.html;
+    enhanceTables($('article'));
     globalThis.MarkViewFormatDiagnostics.render($('format-check'), result.diagnostics);
     $('article').querySelectorAll('pre > code').forEach(code => {
       const pre = code.parentElement, block = document.createElement('div'), button = document.createElement('button');
@@ -662,7 +718,7 @@
       revealActiveHeading();
     };
     window.scrollTo(0, 0);
-    try { if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView(); } catch {}
+    if (location.hash) findArticleTarget(location.hash.slice(1))?.scrollIntoView();
     scheduleHeadingUpdate();
     restorePosition(identity, version, navigation);
   }
