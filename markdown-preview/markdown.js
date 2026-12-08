@@ -23,15 +23,16 @@ globalThis.renderMarkdown = function (source, baseURL) {
     return id || name || null;
   };
   const headings = [];
+  const anchors = new Set();
   const used = new Map(['toggle', 'restore', 'sidebar', 'toc', 'main', 'status', 'article', 'open-menu', 'open-file', 'file-input', 'open-folder', 'folder-input', 'folder-fallback', 'resume-folder', 'forget-folder', 'view-chapters', 'view-files', 'chapters-section', 'files-section', 'files-hint', 'folder-name', 'files', 'sidebar-resizer', 'toc-search', 'toc-search-status', 'format-check', 'format-summary', 'format-issues'].map(id => [id, true]));
-  // 仅保留安全且不与界面控件冲突的显式空锚点（id / name），其余属性或非空标签仍按原文转义。
+  // 显式空锚点使用独立的 data-anchor，不占用标题自动编号，也不与页面控件 id 冲突。
   const renderAnchor = (rawAttrs, block) => {
     const id = parseAnchorId(rawAttrs);
     if (!id) return null;
-    if (used.has(id)) return '';
-    used.set(id, true);
+    if (anchors.has(id)) return '';
+    anchors.add(id);
     const tag = block ? 'div' : 'span';
-    return `<${tag} id="${escape(id)}" class="md-anchor" aria-hidden="true"></${tag}>`;
+    return `<${tag} data-anchor="${escape(id)}" class="md-anchor" aria-hidden="true"></${tag}>`;
   };
   const inline = text => {
     const tokens = [];

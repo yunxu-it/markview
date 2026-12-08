@@ -1,6 +1,6 @@
 # 墨览 · MarkView
 
-当前 manifest 版本：1.4.0（待发布）。截至 2026-10-21，已确认 [Chrome 商店](https://chromewebstore.google.com/detail/ehpgkiagfgnbbmcfeemceglgfbojmcbk)公开发布 1.3.0；本次 1.4.0 已上传 ZIP 并更新产品详情，提审及上线状态尚未确认。以下功能与使用说明对应当前源码，新增 Markdown 格式检查提示。打包方法、1.3.0 历史截图和隐私政策见 [项目资料](../store/markview/README.md)，发布材料见 [CHROMEWEBSTORE.md](../CHROMEWEBSTORE.md)。
+当前 manifest 版本：1.4.1（待发布）。已确认 [Chrome 商店](https://chromewebstore.google.com/detail/ehpgkiagfgnbbmcfeemceglgfbojmcbk)公开发布 1.4.0；1.4.1 待打包上传与提审。以下功能与使用说明对应当前源码，新增空锚点页内跳转与表格列宽及窄版心换行优化。打包方法、1.3.0 历史截图和隐私政策见 [项目资料](../store/markview/README.md)，发布材料见 [CHROMEWEBSTORE.md](../CHROMEWEBSTORE.md)。
 
 无需构建、无需外部依赖的 Chrome Manifest V3 扩展。
 
@@ -12,9 +12,9 @@
 
 ### Chrome 商店安装
 
-前往 [墨览 · MarkView 商店页面](https://chromewebstore.google.com/detail/ehpgkiagfgnbbmcfeemceglgfbojmcbk) 安装。此前已确认发布的是 1.3.0，实际可安装版本以商店页面为准；安装后如需直接预览本地文件，请在扩展「详情」中开启「允许访问文件网址」。
+前往 [墨览 · MarkView 商店页面](https://chromewebstore.google.com/detail/ehpgkiagfgnbbmcfeemceglgfbojmcbk) 安装。当前商店已发布 1.4.0，实际可安装版本以商店页面为准；安装后如需直接预览本地文件，请在扩展「详情」中开启「允许访问文件网址」。
 
-### 源码加载（1.4.0）
+### 源码加载（1.4.1）
 
 1. 打开 `chrome://extensions`，开启右上角「开发者模式」。
 2. 点击「加载已解压的扩展程序」，选择本目录 `markdown-preview`。
@@ -58,9 +58,9 @@
 - 目录搜索按标题过滤并保留父级路径；Enter 跳转第一个匹配标题，Esc 清空，清空后恢复搜索前的折叠状态。
 - 代码块悬停或键盘聚焦时显示复制按钮，复制纯代码文本并提示结果。
 - 打开文档后点击扩展图标，在弹出面板中选择「导出 PDF」，关闭面板并打开当前标签页正文的打印预览，再选择「另存为 PDF」保存；侧栏不再包含导出入口。普通网页、欢迎页或尚未就绪的预览页禁用导出并显示提示；不会导出其他标签页中已打开的文档。打印隐藏侧栏、状态提示和复制按钮，支持代码长行换行、表格换行和分页。
-- 常用标题、粗体、斜体、删除线、行内代码、围栏代码块与分语言词法着色、表格、列表、任务列表、引用、链接和图片。代码着色支持常见 JS/TS、Kotlin/Java 等 C 风格语言，以及 PowerShell、Shell、Python、JSON、YAML、SQL、HTML/XML、CSS；补充函数、变量、属性、参数/注解、类型、运算符等类别，字符串和注释优先整体识别。
+- 常用标题、粗体、斜体、删除线、行内代码、围栏代码块与分语言词法着色、表格（自动保持短字段单行并优先在窄版心让长说明与长 URL 换行）、列表、任务列表、引用、链接、图片，以及安全的空锚点页内跳转（`<a id>` / `<a name>`，不占用标题自动 ID 编号，兼容编码、大小写及 GitHub `user-content-` 前缀）。代码着色支持常见 JS/TS、Kotlin/Java 等 C 风格语言，以及 PowerShell、Shell、Python、JSON、YAML、SQL、HTML/XML、CSS；补充函数、变量、属性、参数/注解、类型、运算符等类别，字符串和注释优先整体识别。
 - 直接打开本地文件时，图片和链接以原文件路径为基准解析。
-- 文档内容仅在本地处理；原始 HTML 按文本显示，禁止脚本链接。
+- 文档内容仅在本地处理；除安全空锚点外，其余原始 HTML 按文本显示，禁止脚本链接。
 
 ## 使用边界
 

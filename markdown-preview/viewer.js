@@ -125,42 +125,75 @@
     positionTimer = setTimeout(savePosition, 250);
   };
   const markNavigation = () => { navigationVersion++; };
-  // 仅在正文区域查找页内锚点，支持编码与大小写回退，避免正文链接误跳到扩展界面控件。
+  // 仅在正文区域查找标题 id 或显式 data-anchor，支持编码、大小写及 GitHub user-content- 前缀回退。
   const findArticleTarget = raw => {
     if (!raw) return null;
     const article = $('article');
-    const lookup = id => {
-      const exact = document.getElementById(id);
-      if (exact && article.contains(exact)) return exact;
+    const lookupExact = id => {
+      if (!id) return null;
+      const escaped = CSS.escape(id);
+      return article.querySelector(`[id="${escaped}"], [data-anchor="${escaped}"]`);
+    };
+    const lookupFolded = id => {
+      if (!id) return null;
       const lower = id.toLowerCase();
-      if (lower !== id) {
-        const folded = document.getElementById(lower);
-        if (folded && article.contains(folded)) return folded;
+      for (const node of article.querySelectorAll('[id], [data-anchor]')) {
+        const anchor = node.dataset.anchor, nodeId = node.id;
+        if ((anchor && anchor.toLowerCase() === lower) || (nodeId && nodeId.toLowerCase() === lower)) return node;
       }
       return null;
     };
     let decoded = raw;
     try { decoded = decodeURIComponent(raw); } catch {}
-    return lookup(decoded) ?? (decoded !== raw ? lookup(raw) : null);
+    const candidates = [decoded];
+    if (decoded !== raw) candidates.push(raw);
+    for (const candidate of [...candidates]) {
+      if (/^user-content-/i.test(candidate)) candidates.push(candidate.slice(13));
+      else candidates.push('user-content-' + candidate);
+    }
+    for (const candidate of candidates) {
+      const exact = lookupExact(candidate);
+      if (exact) return exact;
+    }
+    for (const candidate of candidates) {
+      const folded = lookupFolded(candidate);
+      if (folded) return folded;
+    }
+    return null;
+  };
+  const scrollToArticleTarget = (target, { smooth = true, updateHash = true } = {}) => {
+    if (!target) return false;
+    markNavigation();
+    target.scrollIntoView(smooth ? { behavior: 'smooth' } : undefined);
+    if (updateHash) {
+      const targetId = target.dataset.anchor || target.id;
+      if (targetId) history.replaceState(null, '', '#' + encodeURIComponent(targetId));
+    }
+    scheduleHeadingUpdate();
+    return true;
   };
   $('article').addEventListener('click', event => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.target?.closest?.('a[href^="#"]');
     if (!link || !$('article').contains(link)) return;
-    const target = findArticleTarget(link.getAttribute('href').slice(1));
-    if (!target) return;
+    // 始终拦截正文页内链接，目标缺失时也不放行给浏览器滚向扩展界面控件。
     event.preventDefault();
-    markNavigation();
-    target.scrollIntoView({ behavior: 'smooth' });
-    history.replaceState(null, '', '#' + encodeURIComponent(target.id));
-    scheduleHeadingUpdate();
+    scrollToArticleTarget(findArticleTarget(link.getAttribute('href').slice(1)));
   });
   window.addEventListener('scroll', queuePositionSave, { passive: true });
   window.addEventListener('wheel', markNavigation, { passive: true });
   window.addEventListener('touchstart', markNavigation, { passive: true });
   document.addEventListener('pointerdown', markNavigation, { passive: true });
   document.addEventListener('keydown', markNavigation);
-  window.addEventListener('hashchange', markNavigation);
+  window.addEventListener('hashchange', () => {
+    markNavigation();
+    if (!location.hash) return;
+    const target = findArticleTarget(location.hash.slice(1));
+    if (target) {
+      target.scrollIntoView();
+      scheduleHeadingUpdate();
+    }
+  });
   window.addEventListener('pagehide', savePosition);
   document.addEventListener('visibilitychange', () => { if (document.hidden) savePosition(); });
   // 后台保存哈希标识、滚动数值和访问时间；异步读取期间若用户已操作，则不再跳动页面。
@@ -548,7 +581,7 @@
       $('toc').querySelector('a.toc-match')?.click();
     }
   });
-  // 按单元格视觉宽度自动区分短字段列与长说明列，避免编号、状态、日期被长文案挤断。
+  // 按单元格视觉宽度区分短字段列与长内容列：短列保单行，长列优先换行；仅单一持续长说明列在宽容器下保底最小宽度。
   const cellWidth = text => {
     let width = 0;
     for (const char of text.trim().replace(/\s+/g, ' ')) {
@@ -561,15 +594,28 @@
       const rows = [...table.rows];
       if (!rows.length) return;
       const columnCount = Math.max(...rows.map(row => row.cells.length));
+      const dataRows = rows.length > 1 ? rows.slice(1) : rows;
+      const longColumns = [], steadyWideColumns = [];
       for (let column = 0; column < columnCount; column++) {
         let maxWidth = 0;
         for (const row of rows) {
           const cell = row.cells[column];
           if (cell) maxWidth = Math.max(maxWidth, cellWidth(cell.textContent));
         }
-        const className = maxWidth <= 12 ? 'col-compact' : maxWidth > 24 ? 'col-wide' : '';
-        if (!className) continue;
-        for (const row of rows) row.cells[column]?.classList.add(className);
+        if (maxWidth <= 12) {
+          for (const row of rows) row.cells[column]?.classList.add('col-compact');
+        } else if (maxWidth > 24) {
+          longColumns.push(column);
+          const widths = dataRows.map(row => row.cells[column] ? cellWidth(row.cells[column].textContent) : 0).sort((a, b) => a - b);
+          if (widths[widths.length >> 1] > 24) steadyWideColumns.push(column);
+        }
+      }
+      for (const column of longColumns) {
+        for (const row of rows) row.cells[column]?.classList.add('col-wide');
+      }
+      if (steadyWideColumns.length === 1 && longColumns.length === 1 && columnCount > 1) {
+        const column = steadyWideColumns[0];
+        for (const row of rows) row.cells[column]?.classList.add('col-wide-floor');
       }
     });
   };
@@ -643,9 +689,10 @@
         const item = document.createElement('li'), link = document.createElement('a');
         link.textContent = node.text; link.href = '#' + encodeURIComponent(node.id); link.dataset.heading = node.id;
         link.addEventListener('click', event => {
+          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
-          document.getElementById(node.id)?.scrollIntoView({ behavior: 'smooth' });
-          history.replaceState(null, '', '#' + encodeURIComponent(node.id));
+          const target = document.getElementById(node.id);
+          scrollToArticleTarget(target && $('article').contains(target) ? target : null);
           if (innerWidth < 760) setSidebar(true);
         });
         if (node.children.length) {

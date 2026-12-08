@@ -2,15 +2,15 @@
 
 用于本地 Markdown 阅读的 Chrome Manifest V3 扩展，无需构建、无需外部依赖。
 
-当前源码版本为 **1.4.0（待发布）**，新增 Markdown 格式检查提示。截至 2026-10-21，已确认 [Chrome 商店](https://chromewebstore.google.com/detail/ehpgkiagfgnbbmcfeemceglgfbojmcbk)公开发布 **1.3.0**；实际可安装版本以商店页面为准。
+当前源码版本为 **1.4.1（待发布）**，新增空锚点页内跳转与窄版心表格列宽排版优化。已确认 [Chrome 商店](https://chromewebstore.google.com/detail/ehpgkiagfgnbbmcfeemceglgfbojmcbk)公开发布 **1.4.0**；实际可安装版本以商店页面为准。
 
 ## 功能
 
-以下功能介绍对应当前 1.4.0 源码，格式检查为本次新增功能，商店版可能尚未包含。
+以下功能介绍对应当前 1.4.1 源码，空锚点跳转与表格列宽优化为本次新增改进，商店版可能尚未包含。
 
 - 直接预览本地 Markdown 文件，也可选择或拖入文件。
-- 章节导航与搜索、只读文件夹浏览、阅读位置记忆。
-- 五套阅读主题、正文宽度设置、简体中文和 English 界面。
+- 章节导航与搜索、空锚点页内跳转、只读文件夹浏览、阅读位置记忆。
+- 五套阅读主题、正文宽度设置、自适应表格列宽与窄版心换行、简体中文和 English 界面。
 - 代码高亮与复制，通过浏览器打印预览另存为 PDF。
 - 格式检查提示：表格分隔行与列数异常、链接／图片结束标记不完整、代码块未闭合；显示行号与建议，不修改原文。
 - 文档内容在本地处理，不上传正文。
@@ -21,11 +21,11 @@
 
 ### Chrome 商店安装
 
-前往 [墨览 · MarkView 商店页面](https://chromewebstore.google.com/detail/ehpgkiagfgnbbmcfeemceglgfbojmcbk) 安装。此前已确认发布的是 1.3.0，实际可安装版本以商店页面为准；本次 1.4.0 已上传 ZIP 并更新产品详情，提审及上线状态尚未确认。
+前往 [墨览 · MarkView 商店页面](https://chromewebstore.google.com/detail/ehpgkiagfgnbbmcfeemceglgfbojmcbk) 安装。当前商店已发布 1.4.0，实际可安装版本以商店页面为准；1.4.1 待打包上传与提审。
 
 安装后如需直接预览本地文件，请在扩展「详情」中开启「允许访问文件网址」。
 
-### 源码加载（1.4.0）
+### 源码加载（1.4.1）
 
 1. 下载仓库源码并解压，或克隆仓库。
 2. 打开 `chrome://extensions`，开启「开发者模式」。
@@ -47,7 +47,7 @@
 
 - [源码与扩展目录](markdown-preview/)
 - [打包与素材生成](store/markview/README.md)
-- [1.4.0 商店发布材料](CHROMEWEBSTORE.md)
+- [1.4.1 商店发布材料](CHROMEWEBSTORE.md)
 - [隐私政策](store/markview/PRIVACY.md)
 - [手动验收清单](store/markview/source/regression.md)
 
