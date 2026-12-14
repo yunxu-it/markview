@@ -1,10 +1,16 @@
-(() => {
+(async () => {
   const i18n = globalThis.MarkViewI18n, t = i18n.t;
   const local = location.protocol === 'file:';
+  const restoringFolderDocument = Boolean(history.state?.markviewDocument?.folderId);
   const original = local ? (document.querySelector('body > pre')?.textContent ?? document.body.textContent) : '';
+  let initialHtml = true;
+  if (local && globalThis.chrome?.storage?.local) {
+    try { initialHtml = (await chrome.storage.local.get('extendedHtml')).extendedHtml !== false; }
+    catch { /* 与阅读设置一致，读取失败时使用默认值。 */ }
+  }
   let initialResult;
-  if (local) {
-    try { initialResult = renderMarkdown(original, location.href); }
+  if (local && !restoringFolderDocument) {
+    try { initialResult = renderMarkdown(original, location.href, initialHtml); }
     catch {
       const status = document.createElement('p');
       status.setAttribute('role', 'alert');
@@ -14,23 +20,27 @@
     }
   }
   document.body.replaceChildren();
+  delete document.documentElement.dataset.markviewRestoring;
   document.body.innerHTML = `
     <a class="skip-link" href="#main" data-i18n="skipContent">跳到正文</a>
     <button id="restore" data-i18n-aria-label="expandOutline" data-i18n-title="expandOutline" aria-label="展开目录" aria-controls="sidebar" aria-expanded="false" title="展开目录">›</button>
     <aside id="sidebar" data-i18n-aria-label="sidebarLabel" aria-label="文件与标题目录">
-      <div class="sidebar-heading"><div class="sidebar-actions">
+      <div class="sidebar-heading">
+        <div class="viewer-brand"><span aria-hidden="true">M</span><strong>墨览</strong>MarkView</div>
+        <button id="toggle" data-i18n-aria-label="collapseOutline" data-i18n-title="collapseOutline" aria-controls="sidebar" aria-expanded="true"><svg class="sidebar-icon" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
+      </div>
+      <div class="sidebar-actions">
+        <div class="sidebar-views" role="group" data-i18n-aria-label="navViews" aria-label="目录视图">
+          <button id="view-chapters" type="button" aria-pressed="true" aria-controls="chapters-section"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span class="control-label" data-i18n="chapters">章节</span></button>
+          <button id="view-files" type="button" aria-pressed="false" aria-controls="files-section"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v14M4 7h5M4 17h5"/><rect x="9" y="4" width="11" height="6" rx="1.5"/><rect x="9" y="14" width="11" height="6" rx="1.5"/></svg><span class="control-label" data-i18n="files">文件</span></button>
+        </div>
         <details id="open-menu"><summary data-i18n-title="openTooltip" title="打开文件或文件夹"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5.5A1.5 1.5 0 0 1 4.5 4H9l2 3h8.5A1.5 1.5 0 0 1 21 8.5V10M3 8h6l2 3h11l-3 9H3z"/></svg><span class="control-label" data-i18n="open">打开</span><svg class="open-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="open-options">
           <button id="open-file" type="button" data-i18n="openFile">打开文件</button>
           <button id="open-folder" type="button" data-i18n="openFolder">打开文件夹</button>
           <button id="forget-folder" type="button" data-i18n="forgetFolder" hidden>忘记文件夹</button>
         </div></details>
-        <button id="toggle" data-i18n="collapseOutline" aria-controls="sidebar" aria-expanded="true">收起目录</button>
-      </div></div>
-      <input id="file-input" type="file" accept=".md,.markdown,.mdown" hidden>
-      <div class="sidebar-views" role="group" data-i18n-aria-label="navViews" aria-label="目录视图">
-        <button id="view-chapters" type="button" aria-pressed="true" aria-controls="chapters-section"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span class="control-label" data-i18n="chapters">章节</span></button>
-        <button id="view-files" type="button" aria-pressed="false" aria-controls="files-section"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v14M4 7h5M4 17h5"/><rect x="9" y="4" width="11" height="6" rx="1.5"/><rect x="9" y="14" width="11" height="6" rx="1.5"/></svg><span class="control-label" data-i18n="files">文件</span></button>
       </div>
+      <input id="file-input" type="file" accept=".md,.markdown,.mdown" hidden>
       <div id="files-section" hidden>
         <button id="resume-folder" type="button" data-i18n="resumeFolder" hidden>继续读取文件夹</button>
         <button id="folder-fallback" type="button" data-i18n="folderFallback" hidden>兼容方式选择文件夹</button>
@@ -44,9 +54,15 @@
         <p id="toc-search-status" role="status"></p>
         <nav id="toc" data-i18n-aria-label="tocLabel" aria-label="文档章节"></nav>
       </div>
+      <div id="folder-location"></div>
     </aside>
     <div id="sidebar-resizer" role="separator" tabindex="0" data-i18n-aria-label="resizerLabel" data-i18n-title="resizerTitle" aria-label="调整目录宽度" aria-orientation="vertical" aria-controls="sidebar" title="拖动调整目录宽度，双击恢复默认；方向键微调，Enter 恢复默认"></div>
-    <main id="main" tabindex="-1"><div id="status" role="status"></div>
+    <main id="main" tabindex="-1">
+      <header class="reader-bar">
+        <span id="document-path" dir="auto"></span>
+      </header>
+      <div id="status" role="status"></div>
+      <div id="image-status" role="status"></div>
       <details id="format-check" lang="zh-CN" hidden>
         <summary id="format-summary"></summary>
         <p>以下为疑似格式问题，仅供参考，不会修改原文。行号对应 Markdown 源文件。</p>
@@ -76,10 +92,13 @@
   const storage = globalThis.chrome?.storage?.local;
   let documentVersion = 0, navigationVersion = 0;
   const preferences = globalThis.MarkViewSettings;
-  let readingSettings = { ...preferences.defaults };
+  let readingSettings = { ...preferences.defaults, extendedHtml: initialHtml };
+  let refreshArticle;
   const changedReadingKeys = new Set();
   const applyReadingSettings = settings => {
+    const previous = readingSettings.extendedHtml;
     readingSettings = preferences.apply(settings);
+    if (previous !== readingSettings.extendedHtml) refreshArticle?.();
     scheduleHeadingUpdate();
   };
   applyReadingSettings(readingSettings);
@@ -125,6 +144,20 @@
     positionTimer = setTimeout(savePosition, 250);
   };
   const markNavigation = () => { navigationVersion++; };
+  const fileFragment = '#markview-file=';
+  const articleHash = () => {
+    const hash = location.hash;
+    if (!hash.startsWith(fileFragment)) return hash.slice(1);
+    return hash.match(/&heading=([^&]*)$/)?.[1] ?? '';
+  };
+  // 地址栏保留 Chrome 实际打开的文件，片段显示文件树中的相对路径和可选锚点。
+  const replaceReaderLocation = (state, anchor = '') => {
+    const path = state?.markviewDocument?.path;
+    const fragment = path
+      ? fileFragment + path.split('/').map(encodeURIComponent).join('/') + (anchor ? '&heading=' + anchor : '')
+      : anchor ? '#' + anchor : '';
+    history.replaceState(state, '', location.href.split('#')[0] + fragment);
+  };
   // 仅在正文区域查找标题 id 或显式 data-anchor，支持编码、大小写及 GitHub user-content- 前缀回退。
   const findArticleTarget = raw => {
     if (!raw) return null;
@@ -167,7 +200,7 @@
     target.scrollIntoView(smooth ? { behavior: 'smooth' } : undefined);
     if (updateHash) {
       const targetId = target.dataset.anchor || target.id;
-      if (targetId) history.replaceState(null, '', '#' + encodeURIComponent(targetId));
+      if (targetId) replaceReaderLocation(history.state, encodeURIComponent(targetId));
     }
     scheduleHeadingUpdate();
     return true;
@@ -187,8 +220,7 @@
   document.addEventListener('keydown', markNavigation);
   window.addEventListener('hashchange', () => {
     markNavigation();
-    if (!location.hash) return;
-    const target = findArticleTarget(location.hash.slice(1));
+    const target = findArticleTarget(articleHash());
     if (target) {
       target.scrollIntoView();
       scheduleHeadingUpdate();
@@ -210,8 +242,9 @@
       positionReady = true;
       const top = saved.top;
       if (navigation === navigationVersion) {
-        if (location.hash) {
-          findArticleTarget(location.hash.slice(1))?.scrollIntoView();
+        const anchor = articleHash();
+        if (anchor) {
+          findArticleTarget(anchor)?.scrollIntoView();
         } else if (Number.isFinite(top) && top >= 0) window.scrollTo(0, top);
       }
       if (navigation !== navigationVersion) queuePositionSave();
@@ -226,7 +259,7 @@
   };
   const applyWidth = () => {
     const { min, max } = widthBounds();
-    const width = Math.round(Math.max(min, Math.min(max, preferredWidth ?? (innerWidth <= 760 ? 240 : 280))));
+    const width = Math.round(Math.max(min, Math.min(max, preferredWidth ?? (innerWidth <= 760 ? 240 : 264))));
     document.documentElement.style.setProperty('--sidebar', width + 'px');
     resizer.setAttribute('aria-valuemin', String(min));
     resizer.setAttribute('aria-valuemax', String(max));
@@ -309,11 +342,12 @@
   };
   // 恢复偏好不抢焦点；读取期间若已切换侧栏，则保留用户刚选择的状态。
   const sidebarReady = (async () => {
+    if (innerWidth <= 760) setSidebar(true, false);
     if (!storage) return;
     try {
       const settings = await storage.get(sidebarKey);
       if (!sidebarChanged && typeof settings[sidebarKey] === 'boolean') setSidebar(settings[sidebarKey], false);
-    } catch { /* 未保存偏好或读取失败时保持默认展开。 */ }
+    } catch { /* 读取失败时沿用当前窗口宽度对应的默认状态。 */ }
   })();
   $('toggle').addEventListener('click', () => setSidebar(!document.body.classList.contains('sidebar-hidden')));
   $('restore').addEventListener('click', () => setSidebar(false));
@@ -341,8 +375,8 @@
   let documentName = '';
   let fileEntries = [], fileButtons = new Map(), sidebarView = 'chapters';
   let folderWriteQueue = Promise.resolve();
-  // 仅保存目录句柄，不保存正文或文件列表；事务完成后关闭连接，写入按用户操作顺序执行。
-  const folderStore = (mode, handle) => new Promise((resolve, reject) => {
+  // 目录标识用于核对标签页历史记录，避免同名文件夹被误恢复。
+  const folderStore = (operation, folder) => new Promise((resolve, reject) => {
     const open = indexedDB.open('markview-folders', 1);
     open.onupgradeneeded = () => open.result.createObjectStore('handles');
     open.onerror = () => reject(open.error);
@@ -350,21 +384,33 @@
     open.onsuccess = () => {
       const database = open.result;
       try {
-        const transaction = database.transaction('handles', mode), store = transaction.objectStore('handles');
-        const request = mode === 'readonly' ? store.get('last-folder') : handle ? store.put(handle, 'last-folder') : store.delete('last-folder');
-        transaction.oncomplete = () => { database.close(); resolve(request.result); };
+        const transaction = database.transaction('handles', 'readwrite'), store = transaction.objectStore('handles');
+        let result;
+        transaction.oncomplete = () => { database.close(); resolve(result); };
         transaction.onabort = () => { database.close(); reject(transaction.error); };
         transaction.onerror = () => { database.close(); reject(transaction.error); };
+        if (operation === 'restore') {
+          const request = store.get('last-folder');
+          request.onsuccess = () => {
+            const saved = request.result;
+            if (saved?.kind === 'directory') {
+              result = { handle: saved, id: crypto.randomUUID() };
+              store.put(result, 'last-folder');
+            } else result = saved;
+          };
+        } else if (folder) store.put(folder, 'last-folder');
+        else store.delete('last-folder');
       } catch (error) { database.close(); reject(error); }
     };
   });
-  const saveFolder = handle => {
-    const update = folderWriteQueue.then(() => folderStore('readwrite', handle));
+  const saveFolder = folder => {
+    const update = folderWriteQueue.then(() => folderStore('save', folder));
     folderWriteQueue = update.catch(() => {});
     return update;
   };
   const viewScroll = { chapters: 0, files: 0 };
   const isMarkdown = file => /\.(md|markdown|mdown)$/i.test(file.name);
+  const isImage = file => /\.(png|apng|jpe?g|jfif|gif|webp|avif|svg|bmp|ico)$/i.test(file.name);
   const markActiveFile = button => {
     activeFile?.removeAttribute('aria-current');
     activeFile = button?.isConnected ? button : null;
@@ -404,7 +450,7 @@
     const entry = candidates[0], file = entry.handle ? await entry.handle.getFile() : entry.file;
     return await file.text() === current.source ? entry : null;
   };
-  const renderFolder = async (root, handle, request) => {
+  const renderFolder = async (root, handle, request, images, folderId = null) => {
     const entries = [], buttons = new Map();
     const appendFiles = (folder, parent) => {
       const list = document.createElement('ul');
@@ -417,6 +463,8 @@
         list.append(item);
       }
       for (const entry of folder.files.sort(compare)) {
+        entry.images = images;
+        entry.folderId = folderId;
         const item = document.createElement('li'), button = document.createElement('button');
         button.type = 'button';
         button.textContent = entry.name;
@@ -438,20 +486,26 @@
       return false;
     }
     directoryHandle = handle;
+    if (imageEntry) loadArticleImages(null);
     fileEntries = entries;
     fileButtons = buttons;
     markActiveFile(null);
     $('files').replaceChildren(fragment);
     message('folder-name', entries.length === 1 ? 'folderCountOne' : 'folderCountMany', { name: root.name, count: entries.length });
     message('files-hint', 'folderSwitch');
+    message('folder-location', 'folderLocation', { name: root.name });
     const current = currentDocument;
     try {
       const entry = await findCurrentEntry(entries, handle, current);
-      if (request === folderGeneration && current === currentDocument && entry) markActiveFile(buttons.get(entry.path));
+      if (request === folderGeneration && current === currentDocument && entry) {
+        markActiveFile(buttons.get(entry.path));
+        if (!current.url) loadArticleImages(entry);
+      }
     } catch { /* 当前文档未能关联时仍可从文件树选择，不影响正文。 */ }
     return true;
   };
-  const loadDirectory = async (handle, request) => {
+  const loadDirectory = async ({ handle, id }, request, restoreGeneration = null) => {
+    const images = new Map();
     message('files-hint', 'folderLoading');
     const scan = async (directory, path) => {
       const node = folderNode(directory.name);
@@ -461,24 +515,40 @@
           const child = await scan(entry, path + '/' + entry.name);
           if (child.files.length || child.folders.size) node.folders.set(child.name, child);
         } else if (isMarkdown(entry)) node.files.push({ name: entry.name, path: path + '/' + entry.name, handle: entry });
+        else if (isImage(entry)) images.set(path + '/' + entry.name, entry);
       }
       return node;
     };
-    return renderFolder(await scan(handle, handle.name), handle, request);
+    const loaded = await renderFolder(await scan(handle, handle.name), handle, request, images, id);
+    const saved = history.state?.markviewDocument;
+    if (request === folderGeneration && generation === restoreGeneration && saved?.folderId === id) {
+      const button = loaded && fileButtons.get(saved.path);
+      if (button) {
+        const entry = fileEntries.find(file => file.path === saved.path);
+        await readFile(entry, button, true);
+      } else {
+        replaceReaderLocation(null);
+        message('status', 'folderDocumentMissing');
+      }
+    }
+    return loaded;
   };
   const restoreFolder = async () => {
-    const request = folderGeneration;
+    const request = folderGeneration, restoreGeneration = generation;
     try {
-      const handle = await folderStore('readonly');
-      if (request !== folderGeneration || handle?.kind !== 'directory') return;
-      rememberedFolder = handle;
+      const folder = await folderStore('restore');
+      if (request !== folderGeneration || folder?.handle?.kind !== 'directory') return;
+      const { handle, id } = folder;
+      rememberedFolder = folder;
       $('forget-folder').hidden = false;
+      if (history.state?.markviewDocument?.folderId === id && generation === restoreGeneration) setView('files');
       const permission = await handle.queryPermission({ mode: 'read' });
       if (request !== folderGeneration) return;
-      if (permission === 'granted') await loadDirectory(handle, request);
+      if (permission === 'granted') await loadDirectory(folder, request, restoreGeneration);
       else {
         message('folder-name', null);
         $('folder-name').textContent = handle.name;
+        message('folder-location', 'folderLocation', { name: handle.name });
         message('files-hint', 'folderRemembered');
         $('resume-folder').hidden = false;
       }
@@ -494,11 +564,11 @@
     const request = ++folderGeneration;
     try {
       // 权限申请直接来自点击；自动恢复只查询权限，不弹授权框。
-      const permission = await rememberedFolder.requestPermission({ mode: 'read' });
+      const permission = await rememberedFolder.handle.requestPermission({ mode: 'read' });
       if (request !== folderGeneration) return;
       if (permission !== 'granted') { message('files-hint', 'folderPermission'); return; }
-      generation++;
-      if (await loadDirectory(rememberedFolder, request) && request === folderGeneration) $('resume-folder').hidden = true;
+      const restoreGeneration = ++generation;
+      if (await loadDirectory(rememberedFolder, request, restoreGeneration) && request === folderGeneration) $('resume-folder').hidden = true;
     } catch { if (request === folderGeneration) message('files-hint', 'folderReadFailed'); }
   });
   $('forget-folder').addEventListener('click', async () => {
@@ -506,13 +576,21 @@
     const request = ++folderGeneration;
     generation++;
     rememberedFolder = directoryHandle = null;
+    if (history.state?.markviewDocument) replaceReaderLocation(null);
+    loadArticleImages(null);
     fileEntries = [];
     fileButtons.clear();
     markActiveFile(null);
     $('files').replaceChildren();
+    message('folder-location', null);
     message('folder-name', null);
     $('resume-folder').hidden = $('forget-folder').hidden = true;
     message('files-hint', 'folderHint');
+    if (!currentDocument && waitingForFolderDocument) {
+      waitingForFolderDocument = false;
+      message('status', null);
+      showInitial();
+    }
     try { await saveFolder(null); }
     catch { if (request === folderGeneration) { message('files-hint', 'folderForgetFailed'); $('forget-folder').hidden = false; } }
   });
@@ -528,16 +606,27 @@
     const request = ++folderGeneration;
     try {
       const options = { mode: 'read', id: 'markview-folder' };
-      if (directoryHandle || currentDocument?.handle || rememberedFolder) options.startIn = currentDocument?.handle ?? directoryHandle ?? rememberedFolder;
+      if (directoryHandle || currentDocument?.handle || rememberedFolder) options.startIn = currentDocument?.handle ?? directoryHandle ?? rememberedFolder.handle;
       const handle = await window.showDirectoryPicker(options);
       if (request !== folderGeneration) return;
+      const sameFolder = rememberedFolder && await handle.isSameEntry(rememberedFolder.handle);
+      if (request !== folderGeneration) return;
+      const folder = sameFolder ? rememberedFolder : { handle, id: crypto.randomUUID() };
       generation++;
-      const loaded = await loadDirectory(handle, request);
+      const loaded = await loadDirectory(folder, request);
       if (!loaded || request !== folderGeneration) return;
-      rememberedFolder = handle;
+      rememberedFolder = folder;
+      if (history.state?.markviewDocument && history.state.markviewDocument.folderId !== folder.id) {
+        replaceReaderLocation(null);
+        if (!currentDocument && waitingForFolderDocument) {
+          waitingForFolderDocument = false;
+          message('status', null);
+          showInitial();
+        }
+      }
       $('resume-folder').hidden = true;
       $('forget-folder').hidden = false;
-      try { await saveFolder(handle); }
+      try { await saveFolder(folder); }
       catch { if (request === folderGeneration) message('files-hint', 'folderSaveFailed'); }
     } catch (error) {
       if (request !== folderGeneration) return;
@@ -552,7 +641,9 @@
     $('folder-input').click();
   });
   $('folder-input').addEventListener('change', event => {
-    const markdown = Array.from(event.target.files).filter(isMarkdown);
+    const files = Array.from(event.target.files);
+    const markdown = files.filter(isMarkdown);
+    const images = new Map(files.filter(isImage).map(file => [file.webkitRelativePath, file]));
     event.target.value = '';
     if (!markdown.length) { message('files-hint', 'folderEmpty'); return; }
     const request = ++folderGeneration, root = folderNode(markdown[0].webkitRelativePath.split('/')[0]);
@@ -566,7 +657,7 @@
       }
       folder.files.push({ name: file.name, path: file.webkitRelativePath, file });
     }
-    renderFolder(root, null, request);
+    renderFolder(root, null, request, images);
   });
   let filterToc = () => {};
   $('toc-search').addEventListener('input', () => filterToc());
@@ -592,7 +683,7 @@
   const enhanceTables = root => {
     root.querySelectorAll('table').forEach(table => {
       const rows = [...table.rows];
-      if (!rows.length) return;
+      if (!rows.length || table.querySelector('[colspan], [rowspan]')) return;
       const columnCount = Math.max(...rows.map(row => row.cells.length));
       const dataRows = rows.length > 1 ? rows.slice(1) : rows;
       const longColumns = [], steadyWideColumns = [];
@@ -619,16 +710,109 @@
       }
     });
   };
-  function show(source, name, baseURL, prepared, identity = null) {
-    const result = prepared ?? renderMarkdown(source, baseURL);
+  let imageEntry = null, imageRevision = 0;
+  const imageURLs = new Set();
+  // 只查已选目录的图片索引，禁止越过根目录或用编码分隔符改变路径层级。
+  const findImage = (entry, value) => {
+    const parts = entry.path.split('/').slice(0, -1);
+    for (const segment of value.split(/[?#]/, 1)[0].replaceAll('\\', '/').split('/')) {
+      const name = decodeURIComponent(segment);
+      if (!name || name === '.') continue;
+      if (/[/\\]/.test(name)) return null;
+      if (name === '..') {
+        if (parts.length <= 1) return null;
+        parts.pop();
+      } else parts.push(name);
+    }
+    return entry.images.get(parts.join('/'));
+  };
+  function loadArticleImages(entry) {
+    imageEntry = entry;
+    const revision = ++imageRevision, pending = new Map();
+    for (const url of imageURLs) URL.revokeObjectURL(url);
+    imageURLs.clear();
+    message('image-status', null);
+    const failed = () => {
+      if (revision === imageRevision) message('image-status', entry ? 'imageMissing' : 'imageFolder');
+    };
+    const resolve = async candidate => {
+      const match = candidate.trim().match(/^markview-local:([^ ]+)(.*)$/);
+      if (!match) return candidate;
+      if (!entry) { failed(); return ''; }
+      try {
+        const source = findImage(entry, decodeURIComponent(match[1]));
+        if (!source) { failed(); return ''; }
+        if (!pending.has(source)) {
+          pending.set(source, (async () => {
+            const file = source.getFile ? await source.getFile() : source;
+            if (revision !== imageRevision) return '';
+            const url = URL.createObjectURL(file);
+            imageURLs.add(url);
+            return url;
+          })());
+        }
+        return (await pending.get(source)) + match[2];
+      } catch (error) {
+        if (!(error instanceof URIError || error instanceof DOMException)) throw error;
+        failed();
+        return '';
+      }
+    };
+    for (const node of $('article').querySelectorAll('[data-local-src], [data-local-srcset]')) {
+      for (const attr of ['src', 'srcset']) {
+        const value = node.getAttribute('data-local-' + attr);
+        if (!value) continue;
+        node.removeAttribute(attr);
+        Promise.all(value.split(', ').map(resolve)).then(values => {
+          if (revision !== imageRevision) return;
+          const urls = values.filter(Boolean).join(', ');
+          if (urls) {
+            node.onerror = failed;
+            node.setAttribute(attr, urls);
+          }
+        });
+      }
+    }
+  }
+  function show(source, name, baseURL, prepared, identity = null, entry = null) {
+    const result = prepared ?? renderMarkdown(source, baseURL, readingSettings.extendedHtml);
+    refreshArticle = () => {
+      const top = window.scrollY;
+      renderArticle(renderMarkdown(source, baseURL, readingSettings.extendedHtml));
+      window.scrollTo(0, top);
+      scheduleHeadingUpdate();
+    };
     savePosition();
     const version = ++documentVersion, navigation = navigationVersion;
     positionKey = null;
     positionReady = false;
     positionDirty = false;
+    imageEntry = entry;
+    renderArticle(result);
+    documentName = name;
+    $('document-path').textContent = name.replaceAll('/', '  /  ');
+    $('document-path').title = name;
+    document.title = name + ' · ' + t('brand');
+    window.scrollTo(0, 0);
+    findArticleTarget(articleHash())?.scrollIntoView();
+    scheduleHeadingUpdate();
+    restorePosition(identity, version, navigation);
+  }
+  function renderArticle(result) {
     copyTimers.forEach(timer => clearTimeout(timer));
     copyTimers.clear();
-    $('article').innerHTML = result.html;
+    const template = document.createElement('template');
+    template.innerHTML = result.html;
+    for (const node of template.content.querySelectorAll('img, source')) {
+      for (const attr of ['src', 'srcset']) {
+        const value = node.getAttribute(attr);
+        if (!value || !/(^|, )markview-local:/.test(value)) continue;
+        node.setAttribute('data-local-' + attr, value);
+        node.removeAttribute(attr);
+      }
+    }
+    $('article').replaceChildren(template.content);
+    loadArticleImages(imageEntry);
     enhanceTables($('article'));
     globalThis.MarkViewFormatDiagnostics.render($('format-check'), result.diagnostics);
     $('article').querySelectorAll('pre > code').forEach(code => {
@@ -671,8 +855,6 @@
         }
       });
     });
-    documentName = name;
-    document.title = name + ' · ' + t('brand');
     message('toc', null);
     $('toc-search').value = '';
     $('toc-search').disabled = !result.headings.length;
@@ -764,34 +946,36 @@
       }
       revealActiveHeading();
     };
-    window.scrollTo(0, 0);
-    if (location.hash) findArticleTarget(location.hash.slice(1))?.scrollIntoView();
-    scheduleHeadingUpdate();
-    restorePosition(identity, version, navigation);
   }
-  async function readFile(input, button = null) {
+  async function readFile(input, button = null, restoring = false) {
     if (!input) return;
     const request = ++generation;
     if (!isMarkdown(input)) { message('status', 'invalidMarkdown'); return; }
     try {
       const file = input.handle ? await input.handle.getFile() : input.file ?? input;
       const text = await file.text();
+      await readingSettingsReady;
       if (request !== generation) return;
       let result;
-      try { result = renderMarkdown(text, chrome.runtime.getURL('')); }
+      try { result = renderMarkdown(text, chrome.runtime.getURL(''), readingSettings.extendedHtml); }
       catch { message('status', 'renderCurrentFailed'); return; }
-      history.replaceState(null, '', location.href.split('#')[0]);
       const path = input.path ?? file.name;
-      show(text, path, chrome.runtime.getURL(''), result, (button ? 'folder-content:' : 'file-content:') + path + '\u0000' + text);
+      const state = button ? { markviewDocument: { folderId: input.folderId, path } } : null;
+      replaceReaderLocation(state, restoring ? articleHash() : '');
+      show(text, path, chrome.runtime.getURL(''), result, (button ? 'folder-content:' : 'file-content:') + path + '\u0000' + text, button ? input : null);
       currentDocument = { name: file.name, source: text, handle: input.handle ?? null };
+      waitingForFolderDocument = false;
       markActiveFile(button);
-      message('status', 'fileOpened', { path });
-      if (button && innerWidth < 760) setSidebar(true);
+      message('status', null);
+      if (button && !restoring && innerWidth < 760) setSidebar(true);
       if (!button && fileEntries.length) {
         const current = currentDocument, folderRequest = folderGeneration;
         try {
           const entry = await findCurrentEntry(fileEntries, directoryHandle, current);
-          if (request === generation && folderRequest === folderGeneration && current === currentDocument && entry) markActiveFile(fileButtons.get(entry.path));
+          if (request === generation && folderRequest === folderGeneration && current === currentDocument && entry) {
+            markActiveFile(fileButtons.get(entry.path));
+            loadArticleImages(entry);
+          }
         } catch { /* 关联失败时保留已打开的文档。 */ }
       }
     } catch { if (request === generation) message('status', 'fileReadFailed'); }
@@ -799,21 +983,45 @@
   document.addEventListener('dragover', event => { event.preventDefault(); });
   document.addEventListener('drop', event => { event.preventDefault(); readFile(event.dataTransfer.files[0]); });
   const showWelcome = () => show(t('welcomeContent'), t('welcomeName'), location.href);
-  if (local) {
+  let waitingForFolderDocument = restoringFolderDocument;
+  const showInitial = () => {
+    if (!local) { showWelcome(); return; }
     let name = location.pathname.split('/').pop();
     try { name = decodeURIComponent(name); } catch {}
-    show(original, name, location.href, initialResult, 'file-url:' + location.href.split('#')[0]);
-    currentDocument = { name, source: original, handle: null, url: location.href };
-  } else {
-    showWelcome();
+    try {
+      show(original, name, location.href, initialResult, 'file-url:' + location.href.split('#')[0]);
+      currentDocument = { name, source: original, handle: null, url: location.href };
+    } catch {
+      const raw = document.createElement('pre');
+      raw.textContent = original;
+      $('article').replaceChildren(raw);
+      message('status', 'renderOriginalFailed');
+    }
+  };
+  if (waitingForFolderDocument) message('status', 'folderDocumentLoading');
+  else {
+    if (location.hash.startsWith(fileFragment)) replaceReaderLocation(null);
+    showInitial();
   }
   window.addEventListener('markview:languagechange', () => {
     // 用户正文与目录节点保持原样，只刷新界面；欢迎页属于扩展内置内容。
+    if (waitingForFolderDocument) return;
     if (!local && !currentDocument) showWelcome();
     else document.title = documentName + ' · ' + t('brand');
     scheduleHeadingUpdate();
   });
-  restoreFolder();
+  restoreFolder().then(() => {
+    if (!waitingForFolderDocument || currentDocument) return;
+    const pending = history.state?.markviewDocument;
+    if (pending && pending.folderId === rememberedFolder?.id && !$('resume-folder').hidden) {
+      message('status', 'folderRemembered');
+      return;
+    }
+    waitingForFolderDocument = false;
+    if (pending) replaceReaderLocation(null);
+    if ($('status').dataset.i18n === 'folderDocumentLoading') message('status', null);
+    showInitial();
+  });
   const registerPdfMessages = async () => {
     let ownerTabId = null, printPending = false;
     if (!local) {

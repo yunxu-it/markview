@@ -9,8 +9,11 @@
   const render = () => {
     settings = preferences.apply(settings);
     $('language-select').value = settings.language;
-    $('theme-select').value = settings.theme;
+    $('extended-html').checked = settings.extendedHtml;
+    for (const radio of $('theme-select').elements) radio.checked = radio.value === settings.theme;
     $('article-width').value = String(settings.articleMaxWidth || preferences.widthRange.full);
+    const slider = $('article-width');
+    slider.style.setProperty('--progress', (slider.value - slider.min) / (slider.max - slider.min) * 100 + '%');
     const key = settings.articleMaxWidth === 0 ? 'fullWidth' : 'widthPixels', values = { width: settings.articleMaxWidth };
     message('article-width-value', key, values);
     i18n.set($('article-width'), key, values, 'aria-valuetext');
@@ -28,13 +31,27 @@
       if (revision === saveRevision) message('settings-status', 'settingsSaveFailed');
     }
   };
-  $('theme-select').addEventListener('change', () => save({ theme: $('theme-select').value }));
+  $('extended-html').addEventListener('change', () => save({ extendedHtml: $('extended-html').checked }));
+  $('theme-select').addEventListener('change', event => save({ theme: event.target.value }));
   $('language-select').addEventListener('change', () => save({ language: $('language-select').value }));
   $('article-width').addEventListener('input', () => {
     const value = Number($('article-width').value);
     save({ articleMaxWidth: value === preferences.widthRange.full ? 0 : value });
   });
   $('reset-reading-settings').addEventListener('click', () => save(preferences.defaults));
+  // 文件网址授权由 Chrome 管理，查询失败时仍保留详情入口。
+  const refreshFileAccess = async () => {
+    try {
+      const allowed = await chrome.extension.isAllowedFileSchemeAccess();
+      message('file-state', allowed ? 'fileOn' : 'fileOff');
+    } catch { message('file-state', 'fileManage'); }
+  };
+  $('file-settings').addEventListener('click', async () => {
+    try {
+      await chrome.tabs.create({ url: 'chrome://extensions/?id=' + chrome.runtime.id });
+      window.close();
+    } catch { message('settings-status', 'fileSettingsFailed'); }
+  });
   $('open-viewer').addEventListener('click', async () => {
     try {
       await chrome.tabs.create({ url: chrome.runtime.getURL('viewer.html') });
@@ -62,6 +79,7 @@
       }
     } catch { /* 普通网页或未就绪的预览页保持禁用。 */ }
     message('pdf-hint', 'pdfOpenDocument');
+    i18n.set($('export-pdf'), 'pdfOpenDocument', {}, 'title');
   };
   $('export-pdf').addEventListener('click', async () => {
     if (!pdfTarget) return;
@@ -92,10 +110,11 @@
       settings = preferences.normalize(initial);
     } catch { message('settings-status', 'settingsReadFailed'); }
     render();
-    ['language-select', 'theme-select', 'article-width', 'reset-reading-settings'].forEach(id => { $(id).disabled = false; });
+    ['extended-html', 'language-select', 'theme-select', 'article-width', 'reset-reading-settings'].forEach(id => { $(id).disabled = false; });
   };
   i18n.translate();
   render();
   restore();
+  refreshFileAccess();
   findPdfTarget();
 })();

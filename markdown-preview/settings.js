@@ -1,5 +1,5 @@
 (() => {
-  const defaults = Object.freeze({ theme: 'github', articleMaxWidth: 0, language: 'auto' });
+  const defaults = Object.freeze({ extendedHtml: true, theme: 'github', articleMaxWidth: 0, language: 'auto' });
   const keys = Object.freeze(Object.keys(defaults));
   const themes = new Set(['github', 'warm', 'dark', 'report', 'bear']);
   const widthRange = Object.freeze({ min: 480, max: 1600, step: 20, full: 1620 });
@@ -8,7 +8,7 @@
     const width = settings?.articleMaxWidth;
     const validWidth = Number.isInteger(width) && (width === 0 || (width >= widthRange.min && width <= widthRange.max && width % widthRange.step === 0));
     const language = ['auto', 'zh-CN', 'en'].includes(settings?.language) ? settings.language : defaults.language;
-    return { theme: themes.has(settings?.theme) ? settings.theme : defaults.theme, articleMaxWidth: validWidth ? width : defaults.articleMaxWidth, language };
+    return { extendedHtml: settings?.extendedHtml !== false, theme: themes.has(settings?.theme) ? settings.theme : defaults.theme, articleMaxWidth: validWidth ? width : defaults.articleMaxWidth, language };
   };
   /**
    * 将阅读设置应用到当前页面。

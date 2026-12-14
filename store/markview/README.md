@@ -2,7 +2,7 @@
 
 扩展本身无需构建，可直接加载仓库内的 `markdown-preview` 目录。本目录保存打包脚本、公开示例、截图素材与隐私政策。
 
-当前源码打包版本为 1.4.1（待发布），发布材料见 [CHROMEWEBSTORE.md](../../CHROMEWEBSTORE.md)。已确认 [Chrome 商店](https://chromewebstore.google.com/detail/ehpgkiagfgnbbmcfeemceglgfbojmcbk)公开发布 1.4.0；现有截图仍为 1.3.0 历史版本，本次未重新生成截图。
+当前源码打包版本为 1.5.0（待发布），发布材料见 [CHROMEWEBSTORE.md](../../CHROMEWEBSTORE.md)。
 
 ## 打包
 
@@ -16,7 +16,7 @@
 
 脚本回读每个 ZIP 条目并与源码 SHA-256 比较。同版本 ZIP 已存在时默认拒绝覆盖，需要替换时显式传入 `-Force`。ZIP、校验文件和临时文件不纳入源码版本控制，生成包可作为 GitHub Release 附件发布。
 
-本次目标包为 `markview-1.4.1.zip`，运行文件清单与 1.4.0 一致；本地试验页和素材目录不进入扩展 ZIP。打包成功仅证明包内容与源码一致，不代表已通过 Chrome 安装、交互或商店审核。
+本次目标包为 `markview-1.5.0.zip`。白名单包含在文档加载时处理刷新闪动的 `viewer-start.js`，以及原有的扩展运行文件与许可文件。本地试验页、素材和设计稿留在源码仓库。
 
 ## 格式检查试验页
 
@@ -27,6 +27,8 @@
 试验页共用当前源码的解析器、提示展示和阅读样式，不进入扩展 ZIP。它不代替实际扩展安装、文件授权、跨标签设置同步及 PDF 输出的验收。
 
 ## 界面截图
+
+1.5.0 截图位于 [简体中文](assets/1.5.0/zh-CN/) 和 [English](assets/1.5.0/en/)，尺寸为 1280×800。
 
 历史 1.3.0 中文截图位于 [assets/1.3.0/zh-CN](assets/1.3.0/zh-CN/)，英文截图位于 [assets/1.3.0/en](assets/1.3.0/en/)，尺寸为 1280×800。
 
@@ -52,7 +54,7 @@ Chrome 安装位置不同可通过 `-ChromePath` 指定可执行文件。脚本�
 
 数据收集、使用、存储、共享、保留期限或删除方式变化，或相关要求变化时，再按实际情况更新对应条款、中英文文档和静态页面，并同步线上隐私政策地址。
 
-本次一次性上线时，将本目录的 `privacy.html` 同步到独立站点源码 `source/protocol/markview_protocol.html`，按站点流程发布该页面。隐私页不在扩展 ZIP 中，这项调整不需要重新打包或替换已上传的 1.4.0 安装包。
+更新版隐私说明需在提交 1.5.0 审核前，将本目录的 `privacy.html` 同步到独立站点源码 `source/protocol/markview_protocol.html` 并发布。隐私页不在扩展 ZIP 中。
 
 修改中英文隐私文档后，可用 Python 标准库重新生成静态页面：
 

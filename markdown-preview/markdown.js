@@ -1,5 +1,5 @@
-/* 轻量 Markdown 渲染：仅安全支持空锚点标签，其余原始 HTML 按文本显示，不执行文档中的脚本。 */
-globalThis.renderMarkdown = function (source, baseURL) {
+/* 仅从允许的标签和属性重建 HTML。 */
+globalThis.renderMarkdown = function (source, baseURL, extendedHtml = true) {
   const escape = text => text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const safeURL = value => {
     try {
@@ -34,13 +34,74 @@ globalThis.renderMarkdown = function (source, baseURL) {
     const tag = block ? 'div' : 'span';
     return `<${tag} data-anchor="${escape(id)}" class="md-anchor" aria-hidden="true"></${tag}>`;
   };
+  const blockTags = new Set('hr pre details summary p div blockquote h1 h2 h3 h4 h5 h6 ul ol li table thead tbody tfoot tr th td dl dt dd figure figcaption'.split(' '));
+  const tags = new Set([...blockTags, ...'br a img b strong i em s del strike u ins code kbd sup sub mark span small abbr ruby rt rp picture source wbr samp var'.split(' ')]);
+  const tagPattern = /<(\/?)([a-z][a-z0-9]*)\b((?:"[^"]*"|'[^']*'|[^"'<>])*)>/gi;
+  const enabled = tag => tag === 'br' || (extendedHtml && tags.has(tag));
+  const blockLine = line => extendedHtml && blockTags.has(line.match(/^\s*<\/?([a-z0-9]+)(?=[\s/>])/i)?.[1].toLowerCase());
+  const imageURL = value => {
+    // 扩展页不能把文件夹内的相对地址解析成插件资源，交给阅读页按授权目录查找。
+    if (value && baseURL.startsWith('chrome-extension:') && !/^(?:[a-z][\w+.-]*:|[/\\#])/i.test(value.trim())) {
+      return 'markview-local:' + encodeURIComponent(value);
+    }
+    const url = value && safeURL(value);
+    return /^mailto:/i.test(url) ? '' : url;
+  };
+  // 只输出按标签校验过的属性，不透传样式、事件或页面控件 ID。
+  const renderTag = (tag, closing, raw) => {
+    if (closing) return /^(br|hr|img|source|wbr)$/.test(tag) ? '' : '</' + tag + '>';
+    const attrs = new Map();
+    for (const match of raw.matchAll(/\s+([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/g)) {
+      const key = match[1].toLowerCase(), value = match[2] ?? match[3] ?? match[4] ?? '';
+      if (key === 'title' || (tag === 'img' && key === 'alt')) attrs.set(key, escape(value));
+      if (tag === 'a' && (key === 'id' || key === 'name') && value) attrs.set('data-anchor', escape(value));
+      if (tag === 'a' && key === 'href' && value) {
+        const url = value.startsWith('#') ? escape(value) : safeURL(value);
+        if (url) attrs.set(key, url);
+      }
+      if (tag === 'img' && key === 'src') {
+        const url = imageURL(value);
+        if (url) attrs.set(key, url);
+      }
+      if ((tag === 'source' || tag === 'img') && key === 'srcset') {
+        const candidates = [];
+        for (const part of value.split(',')) {
+          const candidate = part.trim().match(/^(\S+)(?:\s+(\d+w|\d+(?:\.\d+)?x))?$/);
+          const url = candidate && imageURL(candidate[1]);
+          if (url) candidates.push(url + (candidate[2] ? ' ' + candidate[2] : ''));
+        }
+        if (candidates.length) attrs.set(key, candidates.join(', '));
+      }
+      if (tag === 'source' && (key === 'media' || key === 'type')) attrs.set(key, escape(value));
+      if (tag === 'img' && /^(width|height)$/.test(key) && /^\d{1,4}%?$/.test(value)) attrs.set(key, value);
+      if (key === 'align' && /^(img|p|div|h[1-6]|td|th)$/.test(tag) && /^(left|right|center|justify)$/i.test(value)) attrs.set(key, value);
+      if (/^(td|th)$/.test(tag) && /^(rowspan|colspan)$/.test(key) && /^[1-9]\d{0,2}$/.test(value)) attrs.set(key, value);
+      if (/^(td|th)$/.test(tag) && key === 'valign' && /^(top|middle|bottom|baseline)$/i.test(value)) attrs.set(key, value);
+      if ((tag === 'details' && key === 'open') || (tag === 'ol' && key === 'reversed')) attrs.set(key, '');
+      if (tag === 'ol' && key === 'start' && /^-?\d+$/.test(value)) attrs.set(key, value);
+      if (tag === 'code' && key === 'class' && /^language-[\w+-]+$/.test(value)) attrs.set(key, value);
+    }
+    if (tag === 'img') attrs.set('loading', 'lazy');
+    if (/^https?:/i.test(attrs.get('href'))) {
+      attrs.set('target', '_blank');
+      attrs.set('rel', 'noopener noreferrer');
+    }
+    return '<' + tag + [...attrs].map(([key, value]) => ' ' + key + '="' + value + '"').join('') + '>';
+  };
   const inline = text => {
     const tokens = [];
     const token = html => `\u0000${tokens.push(html) - 1}\u0000`;
-    text = text.replace(/\u0000/g, '').replace(/`([^`]+)`/g, (_, code) => token(`<code>${escape(code)}</code>`));
+    text = text.replace(/\u0000/g, '').replace(/(`+)(.+?)\1|<code\b([^>]*)>(.*?)<\/code>/gi, (full, ticks, code, attrs, body) => {
+      if (ticks) return token('<code>' + escape(code) + '</code>');
+      return extendedHtml ? token(renderTag('code', false, attrs) + escape(body) + '</code>') : full;
+    });
     text = text.replace(anchorTag, (full, attrs) => {
       const html = renderAnchor(attrs, false);
       return html === null ? full : token(html);
+    });
+    text = text.replace(tagPattern, (full, closing, name, attrs) => {
+      const tag = name.toLowerCase();
+      return enabled(tag) ? token(renderTag(tag, closing, attrs)) : full;
     });
     // 按括号深度读取目标地址，避免路径中的括号提前结束链接。
     let linked = '', consumed = 0;
@@ -61,8 +122,9 @@ globalThis.renderMarkdown = function (source, baseURL) {
       const destination = text.slice(offset + prefix.length, end - 1).match(/^([^\s]+?)(?:\s+"[^"]*")?$/);
       if (!destination) continue;
       const target = destination[1].replace(/\\([()\\])/g, '$1');
-      const href = target.startsWith('#') ? escape(target) : safeURL(target);
-      const html = !href ? escape(label) : image ? `<img src="${href}" alt="${escape(label)}" loading="lazy">` : `<a href="${href}"${/^https?:/i.test(href) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escape(label)}</a>`;
+      const href = image ? imageURL(target) : target.startsWith('#') ? escape(target) : safeURL(target);
+      const caption = escape(label).replace(/\u0000(\d+)\u0000/g, (_, index) => tokens[index]);
+      const html = !href ? caption : image ? `<img src="${href}" alt="${escape(label)}" loading="lazy">` : `<a href="${href}"${/^https?:/i.test(href) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${caption}</a>`;
       linked += text.slice(consumed, offset) + token(html);
       consumed = end;
     }
@@ -176,7 +238,7 @@ globalThis.renderMarkdown = function (source, baseURL) {
   };
   const heading = (level, text) => {
     const withoutAnchors = text.replace(/`[^`]+`|<a((?:\s+(?:id|name)\s*=\s*(?:"[^"\s<>`]+"|'[^'\s<>`]+'))+)\s*(?:\/>|>\s*<\/a>)/gi, (full, attrs) => attrs !== undefined && parseAnchorId(attrs) ? '' : full);
-    const plain = withoutAnchors.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`~]/g, '').trim();
+    const plain = withoutAnchors.replace(tagPattern, (full, closing, name) => enabled(name.toLowerCase()) ? '' : full).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`~]/g, '').trim();
     const slug = plain.toLowerCase().trim().replace(/[^\p{L}\p{N}_\s-]/gu, '').replace(/\s/g, '-') || 'section';
     let id = slug, suffix = 0;
     while (used.has(id)) id = `${slug}-${++suffix}`;
@@ -218,7 +280,51 @@ globalThis.renderMarkdown = function (source, baseURL) {
     if (text.endsWith('|') && values.at(-1) === '') values.pop();
     return values.length ? values : [''];
   };
+  // 在分块前隐藏注释，保留原行号，并跳过围栏与行内代码。
   const lines = source.replace(/\r\n?/g, '\n').split('\n');
+  let fenceEnd = null, inComment = false, literalEnd = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (fenceEnd) {
+      if (fenceEnd.test(line)) fenceEnd = null;
+      continue;
+    }
+    const fence = !inComment && !literalEnd && line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (fence) {
+      fenceEnd = new RegExp('^ {0,3}' + fence[1][0] + '{' + fence[1].length + ',}\\s*$');
+      continue;
+    }
+    if (!inComment && !literalEnd && !line.includes('<')) continue;
+    let output = '', index = 0;
+    while (index < line.length) {
+      if (inComment) {
+        const end = line.indexOf('-->', index);
+        if (end < 0) break;
+        index = end + 3;
+        inComment = false;
+      } else if (literalEnd) {
+        const end = line.toLowerCase().indexOf(literalEnd, index);
+        output += line.slice(index, end < 0 ? undefined : end + literalEnd.length);
+        if (end < 0) break;
+        index = end + literalEnd.length;
+        literalEnd = null;
+      } else if (line.startsWith('<!--', index)) {
+        inComment = true;
+        index += 4;
+      } else if (line[index] === '`') {
+        const end = codeSpanEnd(line, index);
+        output += line.slice(index, end < 0 ? index + 1 : end);
+        index = end < 0 ? index + 1 : end;
+      } else {
+        if (extendedHtml && line[index] === '<') {
+          const literal = line.slice(index).match(/^<(pre|code)(?=[\s>])/i);
+          if (literal) literalEnd = '</' + literal[1].toLowerCase() + '>';
+        }
+        output += line[index++];
+      }
+    }
+    lines[i] = output;
+  }
   const diagnostics = [];
   const delimiter = line => cells(line).every(cell => /^:?-{3,}:?$/.test(cell));
   /**
@@ -284,10 +390,24 @@ globalThis.renderMarkdown = function (source, baseURL) {
   };
   function blocks(lines, startLine = 1) {
     let html = '', i = 0;
-    const special = line => /^\s*$|^ {0,3}(#{1,6}\s|`{3,}|~{3,}|>|[-+*]\s|\d+[.)]\s)|^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line) || anchorLine.test(line);
+    const special = line => /^\s*$|^ {0,3}(#{1,6}\s|`{3,}|~{3,}|>|[-+*]\s|\d+[.)]\s)|^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line) || anchorLine.test(line) || blockLine(line);
     while (i < lines.length) {
       const line = lines[i];
       if (!line.trim()) { i++; continue; }
+      if (extendedHtml && /^\s*<pre\b/i.test(line)) {
+        const start = i;
+        while (!/<\/pre>/i.test(lines[i]) && i + 1 < lines.length) i++;
+        const raw = lines.slice(start, i + 1).join('\n');
+        const pre = raw.match(/^\s*<pre\b[^>]*>([\s\S]*?)<\/pre>(.*)$/i);
+        if (pre) {
+          const code = pre[1].match(/^<code\b([^>]*)>([\s\S]*)<\/code>$/i);
+          html += '<pre>' + (code ? renderTag('code', false, code[1]) + escape(code[2]) + '</code>' : escape(pre[1])) + '</pre>' + inline(pre[2]);
+          i++; continue;
+        }
+        html += escape(raw);
+        i++; continue;
+      }
+      if (blockLine(line)) { html += inline(line) + '\n'; i++; continue; }
       const standaloneAnchor = line.match(anchorLine);
       if (standaloneAnchor) {
         const anchorHTML = renderAnchor(standaloneAnchor[1], true);
